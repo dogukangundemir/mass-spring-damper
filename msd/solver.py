@@ -110,5 +110,11 @@ def simulate(config: SimulationConfig) -> SimulationResult:
         x[i + 1] = x_next
         v[i + 1] = v_next
 
-    energy = 0.5 * config.m * (v**2) + 0.5 * config.k * (x**2)
+    try:
+        with np.errstate(over="raise", invalid="raise"):
+            energy = 0.5 * config.m * (v**2) + 0.5 * config.k * (x**2)
+    except FloatingPointError as exc:
+        raise FloatingPointError(
+            "Energy overflow: position or velocity too large; check the input values."
+        ) from exc
     return SimulationResult(t=t, x=x, v=v, energy=energy)

@@ -457,3 +457,19 @@ def test_numerical_divergence_raises_floating_point_error() -> None:
 
     with pytest.raises(FloatingPointError, match="Numerical divergence"):
         simulate(config)
+
+
+def test_energy_overflow_raises_floating_point_error() -> None:
+    """Large finite position or velocity overflowing the energy computation raises FloatingPointError."""
+    config = SimulationConfig(
+        m=1.0,
+        c=0.0,
+        k=1.0,
+        x0=1e200,
+        v0=0.0,
+        t_end=0.03,
+        dt=0.01,
+    )
+
+    with pytest.raises(FloatingPointError, match="Energy overflow"):
+        simulate(config)
