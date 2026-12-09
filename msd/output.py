@@ -5,12 +5,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-
-from msd.solver import SimulationResult  # noqa: E402
+from msd.solver import SimulationResult
 
 
 def save_csv(result: SimulationResult, csv_path: str | Path) -> Path:
@@ -21,24 +16,20 @@ def save_csv(result: SimulationResult, csv_path: str | Path) -> Path:
     with path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
         writer.writerow(["t", "x", "v", "energy"])
-        for t_i, x_i, v_i, e_i in zip(result.t, result.x, result.v, result.energy, strict=True):
-            writer.writerow([float(t_i), float(x_i), float(v_i), float(e_i)])
+        writer.writerows(zip(result.t, result.x, result.v, result.energy, strict=True))
 
     return path
 
 
 def save_plot(result: SimulationResult, plot_path: str | Path) -> Path:
     """Plot position x(t) and velocity v(t) over time and save as PNG."""
+    from matplotlib.figure import Figure
+
     path = Path(plot_path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    fig, (ax_pos, ax_vel) = plt.subplots(
-        2,
-        1,
-        sharex=True,
-        figsize=(8, 6),
-        constrained_layout=True,
-    )
+    fig = Figure(figsize=(8, 6), layout="constrained")
+    ax_pos, ax_vel = fig.subplots(2, 1, sharex=True)
 
     ax_pos.plot(result.t, result.x, color="tab:blue", linewidth=1.5)
     ax_pos.set_title("Mass-Spring-Damper System Response")
@@ -50,8 +41,7 @@ def save_plot(result: SimulationResult, plot_path: str | Path) -> Path:
     ax_vel.set_ylabel("Velocity v [m/s]")
     ax_vel.grid(True, linestyle="--", alpha=0.5)
 
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
+    fig.savefig(path, dpi=150, format="png")
     return path
 
 
