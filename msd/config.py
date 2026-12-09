@@ -10,6 +10,16 @@ from typing import Any, Literal
 
 ForceType = Literal["none", "constant", "sine"]
 
+_ALLOWED_SECTIONS = frozenset({"system", "initial", "simulation", "force"})
+_ALLOWED_SYSTEM_KEYS = frozenset({"m", "c", "k"})
+_ALLOWED_INITIAL_KEYS = frozenset({"x0", "v0"})
+_ALLOWED_SIMULATION_KEYS = frozenset({"t_end", "dt"})
+_ALLOWED_FORCE_KEYS: dict[str, frozenset[str]] = {
+    "none": frozenset({"type"}),
+    "constant": frozenset({"type", "value"}),
+    "sine": frozenset({"type", "amplitude", "frequency"}),
+}
+
 
 class ConfigError(ValueError):
     """Raised when the simulation configuration is missing or invalid."""
@@ -49,6 +59,13 @@ def _check_finite_number(value: Any, name: str) -> float:
     if not math.isfinite(result):
         raise ConfigError(f"Parameter '{name}' must be finite, got {value}.")
     return result
+
+
+def _reject_unknown_keys(table: dict[str, Any], allowed: frozenset[str], section: str) -> None:
+    unknown = sorted(set(table) - allowed)
+    if unknown:
+        names = ", ".join(repr(key) for key in unknown)
+        raise ConfigError(f"Unknown key(s) in section '[{section}]': {names}.")
 
 
 def _get_table(data: dict[str, Any], name: str, required: bool = True) -> dict[str, Any]:
@@ -110,30 +127,31 @@ def _parse_force(table: dict[str, Any]) -> ForceConfig:
     if not table:
         return ForceConfig(type="none")
 
-    raw_type = table.get("type", "none")
+    if "type" not in table:
+        raise ConfigError("Non-empty '[force]' section must specify 'force.type'.")
+
+    raw_type = table["type"]
     if not isinstance(raw_type, str):
         raise ConfigError(f"Parameter 'force.type' must be a string, got {type(raw_type).__name__}.")
 
     force_type = raw_type.strip().lower()
+    if force_type not in _ALLOWED_FORCE_KEYS:
+        raise ConfigError(
+            f"External force 'force.type' must be one of 'none', 'constant', or 'sine', "
+            f"got {raw_type!r}."
+        )
+
+    _reject_unknown_keys(table, _ALLOWED_FORCE_KEYS[force_type], "force")
+
     if force_type == "none":
         return ForceConfig(type="none")
     if force_type == "constant":
-        if "value" in table:
-            value = _check_finite_number(table["value"], "force.value")
-        elif "amplitude" in table:
-            value = _check_finite_number(table["amplitude"], "force.amplitude")
-        else:
-            raise ConfigError("Constant force requires 'force.value' (or 'force.amplitude').")
+        value = _get_number(table, "value", "force")
         return ForceConfig(type="constant", value=value)
-    if force_type == "sine":
-        amplitude = _get_number(table, "amplitude", "force")
-        frequency = _get_number(table, "frequency", "force")
-        return ForceConfig(type="sine", amplitude=amplitude, frequency=frequency)
 
-    raise ConfigError(
-        f"External force 'force.type' must be one of 'none', 'constant', or 'sine', "
-        f"got {raw_type!r}."
-    )
+    amplitude = _get_number(table, "amplitude", "force")
+    frequency = _get_number(table, "frequency", "force")
+    return ForceConfig(type="sine", amplitude=amplitude, frequency=frequency)
 
 
 def load_config(path: str | Path) -> SimulationConfig:
@@ -148,10 +166,19 @@ def load_config(path: str | Path) -> SimulationConfig:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"Failed to parse TOML file '{config_path}': {exc}") from exc
 
+    unknown_sections = sorted(set(raw) - _ALLOWED_SECTIONS)
+    if unknown_sections:
+        names = ", ".join(repr(section) for section in unknown_sections)
+        raise ConfigError(f"Unknown top-level TOML section(s): {names}.")
+
     system = _get_table(raw, "system", required=True)
     initial = _get_table(raw, "initial", required=True)
     simulation = _get_table(raw, "simulation", required=True)
     force_table = _get_table(raw, "force", required=False)
+
+    _reject_unknown_keys(system, _ALLOWED_SYSTEM_KEYS, "system")
+    _reject_unknown_keys(initial, _ALLOWED_INITIAL_KEYS, "initial")
+    _reject_unknown_keys(simulation, _ALLOWED_SIMULATION_KEYS, "simulation")
 
     return SimulationConfig(
         m=_get_number(system, "m", "system"),
