@@ -20,8 +20,26 @@ I used a coding assistant (Claude) to run the tests and the Docker container, an
 
 ## Review
 
-A separate Gemini session reviewed the pull request and returned 14 points. I decided which ones to accept. The accepted changes were made with the same tool, given the selected points. Each change is in its own commit (`d30d2bc` to `d512779`). The points I did not accept, and why, are in the pull request comment.
+A separate Gemini session reviewed the pull request with this prompt, followed by all source files: "Review this pull request like a careful senior reviewer of research software. List concrete issues (bugs, numerical correctness, input validation, edge cases, tests, Docker, documentation, simplicity) … mark each as must-fix / should-fix / nit." It returned 14 points. I decided which ones to accept; the accepted changes were made with the same tool, given the selected points.
+
+Applied (one commit each):
+
+- Time grid: the fixed `1e-12` tolerance broke very small time scales; now scale-aware, and the run stops with a clear error if the solution becomes `inf`/`nan` (`d30d2bc`)
+- Config: unknown sections and keys were silently ignored; now rejected, `[force]` needs a `type` (`6a95936`)
+- Matplotlib is imported only inside `save_plot` (`436fc6b`)
+- CLI error handling simplified, exit code 1 on errors (`7726b11`)
+- Docker: the package is installed with `pip install .`, `pytest` is not in the runtime image, `.dockerignore` added (`62be634`)
+- Tests: 4th-order convergence, non-zero `v0`, critically and overdamped cases, uneven time grids, config errors, CLI exit code, divergence (`5c616d8`)
+- README completed; the first version was cut off after "Project Layout" (`d512779`)
+
+Not applied, and why:
+
+- Pinning exact versions and the base image digest: lower bounds are enough for an exercise of this size; I would pin in a release.
+- Removing the `is_file()` check to support FIFOs: the input is always a normal file, and the check gives a clearer message.
+- Accepting NumPy scalar types in the config check: values only come from TOML, so they are always `int`/`float`.
+- Rejecting `dt > t_end`: I kept the clamping to one step and documented it.
+- Pre-warming the matplotlib font cache in the image: it only saves a second per run.
 
 ## Responsibility
 
-I checked all the code. The 24 tests pass, and the container runs with the example input.
+I checked all the code. The 25 tests pass, and the container runs with the example input.
