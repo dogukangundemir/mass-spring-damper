@@ -179,3 +179,281 @@ dt = 0.1
 
     png_header = png_path.read_bytes()[:8]
     assert png_header == b"\x89PNG\r\n\x1a\n"
+
+
+def test_sine_forced_damped_rk4_fourth_order_convergence() -> None:
+    """Step-halving on a sine-forced damped system exhibits 4th-order RK4 convergence."""
+    force = ForceConfig(type="sine", amplitude=1.5, frequency=0.4)
+    common = dict(m=1.0, c=0.5, k=4.0, x0=0.5, v0=-0.2, t_end=4.0, force=force)
+
+    res_coarse = simulate(SimulationConfig(**common, dt=0.03125))
+    res_mid = simulate(SimulationConfig(**common, dt=0.015625))
+    res_fine = simulate(SimulationConfig(**common, dt=0.0078125))
+
+    assert np.array_equal(res_mid.t[::2], res_coarse.t)
+    assert np.array_equal(res_fine.t[::4], res_coarse.t)
+
+    err_coarse = float(np.max(np.abs(res_coarse.x - res_mid.x[::2])))
+    err_fine = float(np.max(np.abs(res_mid.x[::2] - res_fine.x[::4])))
+
+    assert err_coarse / err_fine > 15.0
+
+
+def test_undamped_free_vibration_nonzero_initial_velocity() -> None:
+    """Compare undamped free vibration with v0 != 0 against its exact analytical solution."""
+    config = SimulationConfig(
+        m=1.0,
+        c=0.0,
+        k=9.0,
+        x0=0.5,
+        v0=3.0,
+        t_end=5.0,
+        dt=0.005,
+    )
+    result = simulate(config)
+
+    omega = math.sqrt(config.k / config.m)
+    x_exact = config.x0 * np.cos(omega * result.t) + (config.v0 / omega) * np.sin(omega * result.t)
+    v_exact = -config.x0 * omega * np.sin(omega * result.t) + config.v0 * np.cos(omega * result.t)
+
+    assert np.allclose(result.x, x_exact, atol=1e-5, rtol=1e-5)
+    assert np.allclose(result.v, v_exact, atol=1e-5, rtol=1e-5)
+
+
+def test_critically_damped_free_vibration_exact_solution() -> None:
+    """Compare critically damped free vibration (zeta = 1) against its analytical solution."""
+    config = SimulationConfig(
+        m=1.0,
+        c=4.0,
+        k=4.0,
+        x0=1.0,
+        v0=2.0,
+        t_end=5.0,
+        dt=0.005,
+    )
+    result = simulate(config)
+
+    omega0 = math.sqrt(config.k / config.m)
+    a = config.x0
+    b = config.v0 + omega0 * config.x0
+    exp_term = np.exp(-omega0 * result.t)
+    x_exact = (a + b * result.t) * exp_term
+    v_exact = (b - omega0 * (a + b * result.t)) * exp_term
+
+    assert np.allclose(result.x, x_exact, atol=1e-5, rtol=1e-5)
+    assert np.allclose(result.v, v_exact, atol=1e-5, rtol=1e-5)
+
+
+def test_overdamped_free_vibration_exact_solution() -> None:
+    """Compare overdamped free vibration (zeta > 1) against its analytical solution."""
+    config = SimulationConfig(
+        m=1.0,
+        c=5.0,
+        k=4.0,
+        x0=1.0,
+        v0=-0.5,
+        t_end=5.0,
+        dt=0.005,
+    )
+    result = simulate(config)
+
+    disc = math.sqrt(config.c**2 - 4.0 * config.m * config.k)
+    r1 = (-config.c + disc) / (2.0 * config.m)
+    r2 = (-config.c - disc) / (2.0 * config.m)
+    c1 = (config.v0 - r2 * config.x0) / (r1 - r2)
+    c2 = config.x0 - c1
+
+    x_exact = c1 * np.exp(r1 * result.t) + c2 * np.exp(r2 * result.t)
+    v_exact = c1 * r1 * np.exp(r1 * result.t) + c2 * r2 * np.exp(r2 * result.t)
+
+    assert np.allclose(result.x, x_exact, atol=1e-5, rtol=1e-5)
+    assert np.allclose(result.v, v_exact, atol=1e-5, rtol=1e-5)
+
+
+def test_time_grid_non_divisible_and_float_endpoint() -> None:
+    """Time grid ends cleanly at t_end for float-rounding (0.3/0.1) and non-divisible (0.25/0.1) cases."""
+    cfg_three_tenths = SimulationConfig(
+        m=1.0, c=0.0, k=1.0, x0=1.0, v0=0.0, t_end=0.3, dt=0.1
+    )
+    res_three_tenths = simulate(cfg_three_tenths)
+    assert len(res_three_tenths.t) == 4
+    assert res_three_tenths.t[0] == 0.0
+    assert res_three_tenths.t[-1] == 0.3
+    assert np.all(np.diff(res_three_tenths.t) > 0.0)
+
+    cfg_nondiv = SimulationConfig(
+        m=1.0, c=0.0, k=1.0, x0=1.0, v0=0.0, t_end=0.25, dt=0.1
+    )
+    res_nondiv = simulate(cfg_nondiv)
+    assert len(res_nondiv.t) == 4
+    assert res_nondiv.t[0] == 0.0
+    assert res_nondiv.t[-1] == 0.25
+    assert np.allclose(res_nondiv.t, [0.0, 0.1, 0.2, 0.25])
+    assert np.all(np.diff(res_nondiv.t) > 0.0)
+
+
+@pytest.mark.parametrize(
+    ("toml_text", "expected_match"),
+    [
+        (
+            """
+[system]
+m = 1.0
+c = 0.0
+k = 4.0
+extra_key = 123.0
+
+[initial]
+x0 = 1.0
+v0 = 0.0
+
+[simulation]
+t_end = 1.0
+dt = 0.1
+""",
+            "extra_key",
+        ),
+        (
+            """
+[system]
+m = 1.0
+c = 0.0
+k = 4.0
+
+[initial]
+x0 = 1.0
+v0 = 0.0
+
+[simulation]
+t_end = 1.0
+dt = 0.1
+
+[bogus]
+foo = 1
+""",
+            "bogus",
+        ),
+        (
+            """
+[system]
+m = 1.0
+c = 0.0
+k = 4.0
+
+[initial]
+x0 = 1.0
+v0 = 0.0
+
+[simulation]
+t_end = 1.0
+dt = 0.1
+
+[force]
+value = 2.0
+""",
+            "type",
+        ),
+        (
+            """
+[system]
+m = 1.0
+c = 0.0
+k = 4.0
+
+[initial]
+x0 = 1.0
+v0 = 0.0
+
+[simulation]
+t_end = 1.0
+dt = 0.1
+
+[force]
+type = "constant"
+amplitude = 5.0
+""",
+            "amplitude",
+        ),
+        (
+            """
+[system]
+m = 1.0
+c = 0.0
+k = 4.0
+
+[initial]
+x0 = 1.0
+v0 = 0.0
+
+[simulation]
+t_end = 1.0
+dt = 0.1
+
+[force]
+type = "sine"
+amplitude = 1.0
+frequency = -0.5
+""",
+            "frequency",
+        ),
+    ],
+)
+def test_load_config_rejects_invalid_schema_and_force_values(
+    tmp_path: Path,
+    toml_text: str,
+    expected_match: str,
+) -> None:
+    """Unknown keys/sections, missing force.type, constant amplitude alias, and negative frequency fail."""
+    config_file = tmp_path / "invalid.toml"
+    config_file.write_text(toml_text.strip(), encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=expected_match):
+        load_config(config_file)
+
+
+def test_cli_bad_config_returns_exit_code_1_and_stderr(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bad TOML config causes the CLI to return exit code 1 with an error message on stderr."""
+    bad_toml = tmp_path / "bad.toml"
+    bad_toml.write_text(
+        """
+[system]
+m = -1.0
+c = 0.0
+k = 4.0
+
+[initial]
+x0 = 1.0
+v0 = 0.0
+
+[simulation]
+t_end = 1.0
+dt = 0.1
+""".strip(),
+        encoding="utf-8",
+    )
+
+    exit_code = main([str(bad_toml), "--output-dir", str(tmp_path / "out")])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert "Error:" in captured.err
+    assert captured.out == ""
+
+
+def test_numerical_divergence_raises_floating_point_error() -> None:
+    """A stiff system with a grossly unstable time step raises FloatingPointError."""
+    config = SimulationConfig(
+        m=1.0,
+        c=0.0,
+        k=1e12,
+        x0=1.0,
+        v0=0.0,
+        t_end=100.0,
+        dt=1.0,
+    )
+
+    with pytest.raises(FloatingPointError, match="Numerical divergence"):
+        simulate(config)
