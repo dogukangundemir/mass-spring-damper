@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "msd"
+version = "0.1.0"
+description = "Mass-spring-damper ODE simulation using classical 4th-order Runge-Kutta (RK4)."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+]
+
+[tool.setuptools.packages.find]
+include = ["msd*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

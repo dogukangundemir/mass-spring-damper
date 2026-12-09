@@ -1,0 +1,22 @@
+[system]
+m = 1.0       # mass [kg], must be > 0
+c = 0.2       # damping coefficient [N*s/m], must be >= 0
+k = 10.0      # spring stiffness [N/m], must be >= 0
+
+[initial]
+x0 = 1.0      # initial position [m]
+v0 = 0.0      # initial velocity [m/s]
+
+[simulation]
+t_end = 10.0  # simulation end time [s], must be > 0
+dt = 0.01     # time step [s], must be > 0
+
+[force]
+# Optional external force F(t). Omit this section or set type = "none" for free vibration.
+# Supported types:
+#   type = "none"
+#   type = "constant"  (requires `value` [N])
+#   type = "sine"      (requires `amplitude` [N] and `frequency` [Hz]; F(t) = amplitude * sin(2*pi*frequency*t))
+type = "sine"
+amplitude = 0.5
+frequency = 0.5
