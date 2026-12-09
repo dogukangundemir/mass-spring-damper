@@ -95,6 +95,14 @@ Place `input.toml` inside a local `data/` directory (for example `mkdir -p data 
 docker run --rm -v "$(pwd)/data:/data" msd input.toml --output-dir output
 ```
 
+On Windows (PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Force data | Out-Null
+Copy-Item input.toml data/
+docker run --rm -v "${PWD}/data:/data" msd input.toml --output-dir output
+```
+
 The container runs with `WORKDIR /data` as a non-root user, reads `/data/input.toml`, and writes results to `data/output/results.csv` and `data/output/results.png`.
 
 ## Running Tests
