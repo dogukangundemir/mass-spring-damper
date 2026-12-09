@@ -6,14 +6,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
+COPY pyproject.toml ./
 COPY msd ./msd
+RUN pip install --no-cache-dir .
 
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
-    && chown -R appuser:appuser /app \
-    && chmod -R a+rX /app
+    && mkdir -p /data \
+    && chown appuser:appuser /data
+
+WORKDIR /data
 
 USER appuser
 
