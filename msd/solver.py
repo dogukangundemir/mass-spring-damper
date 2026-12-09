@@ -61,22 +61,38 @@ def rk4_step(
 
 
 def _build_time_grid(t_end: float, dt: float) -> np.ndarray:
-    """Construct a monotonically increasing time grid from 0 to t_end."""
-    n_full_steps = int(math.floor(t_end / dt))
-    if math.isclose((n_full_steps + 1) * dt, t_end, rel_tol=1e-12, abs_tol=1e-12):
-        n_full_steps += 1
+    """Construct a strictly increasing time grid from 0 to t_end.
 
-    times = [i * dt for i in range(n_full_steps + 1)]
-    if times[-1] < t_end and not math.isclose(times[-1], t_end, rel_tol=1e-12, abs_tol=1e-12):
-        times.append(t_end)
-    else:
-        times[-1] = t_end
+    If ``dt > t_end``, the grid is clamped to a single step of length ``t_end``.
+    """
+    ratio = t_end / dt
+    if not math.isfinite(ratio):
+        raise OverflowError(
+            f"Time grid ratio t_end / dt is not finite (t_end={t_end}, dt={dt})."
+        )
 
-    return np.asarray(times, dtype=np.float64)
+    tol = min(1e-12 * t_end, 0.5 * dt)
+    if dt >= t_end - tol:
+        return np.array([0.0, t_end], dtype=np.float64)
+
+    n_full = int(math.floor(ratio))
+    while n_full > 0 and n_full * dt >= t_end - tol:
+        n_full -= 1
+    while (n_full + 1) * dt < t_end - tol:
+        n_full += 1
+
+    t = np.empty(n_full + 2, dtype=np.float64)
+    t[:-1] = np.arange(n_full + 1, dtype=np.float64) * dt
+    t[-1] = t_end
+    return t
 
 
 def simulate(config: SimulationConfig) -> SimulationResult:
-    """Integrate the mass-spring-damper system over [0, t_end] with RK4."""
+    """Integrate the mass-spring-damper system over [0, t_end] with RK4.
+
+    If ``config.dt > config.t_end``, the time grid is clamped to a single step
+    of length ``config.t_end``.
+    """
     t = _build_time_grid(config.t_end, config.dt)
     x = np.empty_like(t)
     v = np.empty_like(t)
@@ -86,7 +102,13 @@ def simulate(config: SimulationConfig) -> SimulationResult:
 
     for i in range(len(t) - 1):
         h = float(t[i + 1] - t[i])
-        x[i + 1], v[i + 1] = rk4_step(float(t[i]), float(x[i]), float(v[i]), h, config)
+        x_next, v_next = rk4_step(float(t[i]), float(x[i]), float(v[i]), h, config)
+        if not (math.isfinite(x_next) and math.isfinite(v_next)):
+            raise FloatingPointError(
+                f"Numerical divergence at t={float(t[i + 1]):.6g}; reduce dt."
+            )
+        x[i + 1] = x_next
+        v[i + 1] = v_next
 
     energy = 0.5 * config.m * (v**2) + 0.5 * config.k * (x**2)
     return SimulationResult(t=t, x=x, v=v, energy=energy)
