@@ -42,7 +42,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = load_config(args.input_file)
         result = simulate(config)
         csv_path, plot_path = write_outputs(result, args.output_dir)
-    except (FileNotFoundError, ConfigError, OSError) as exc:
+    except (ConfigError, ArithmeticError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
